@@ -2,53 +2,52 @@
 name: Build Moshtariyar APK
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: 17
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
 
-      - name: Extract source ZIP
-        run: |
-          mkdir source
-          unzip -o moshtariyar_v2_source.zip -d source
-
       - name: Create Android project
-        run: flutter create --platforms=android --org com.moshtariyar --project-name moshtariyar app
+        run: flutter create --platforms android --project-name moshtariyar generated
 
       - name: Copy Moshtariyar source
         run: |
-          cp source/lib/main.dart app/lib/main.dart
-          cp source/pubspec.yaml app/pubspec.yaml
+          unzip -o moshtariyar_v2_source.zip -d generated
+
+      - name: Set Android SDK version to 36
+        run: |
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g' generated/android/app/build.gradle.kts
+          sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/g' generated/android/app/build.gradle
 
       - name: Get dependencies
-        working-directory: app
+        working-directory: generated
         run: flutter pub get
 
       - name: Build APK
-        working-directory: app
+        working-directory: generated
         run: flutter build apk --release
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: moshtariyar-apk
-          path: app/build/app/outputs/flutter-apk/app-release.apk
+          name: Moshtariyar-APK
+          path: generated/build/app/outputs/flutter-apk/app-release.apk
