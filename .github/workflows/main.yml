@@ -34,27 +34,27 @@ jobs:
           mkdir source
           unzip -q moshtariyar_v2_source.zip -d source
 
-      - name: Locate Flutter source
+      - name: Find Flutter project
         run: |
           PUBSPEC=$(find source -name pubspec.yaml -type f | head -n 1)
           if [ -z "$PUBSPEC" ]; then
-            echo "ERROR: pubspec.yaml not found in ZIP"
+            echo "pubspec.yaml not found!"
             exit 1
           fi
-          echo "SOURCE_ROOT=$(dirname "$PUBSPEC")" >> $GITHUB_ENV
+          echo "SOURCE_ROOT=$(dirname "$PUBSPEC")" >> "$GITHUB_ENV"
 
-      - name: Create clean Android project
+      - name: Create Android project
         run: flutter create --platforms android --org ir.moshtariyar --project-name moshtariyar generated
 
-      - name: Copy app files
+      - name: Copy source files
         run: |
-          cp "$SOURCE_ROOT/pubspec.yaml" generated/pubspec.yaml
+          cp "$SOURCE_ROOT/pubspec.yaml" generated/
           cp -a "$SOURCE_ROOT/lib" generated/
           if [ -d "$SOURCE_ROOT/assets" ]; then
             cp -a "$SOURCE_ROOT/assets" generated/
           fi
 
-      - name: Force Android compile SDK 36
+      - name: Force app compile SDK 36
         working-directory: generated
         run: |
           python3 - <<'PY'
@@ -63,29 +63,65 @@ jobs:
 
           p = Path("android/app/build.gradle.kts")
           if not p.exists():
-              raise SystemExit("ERROR: Android Gradle file missing")
+              raise SystemExit("App Gradle file missing")
 
-          text = p.read_text()
-          text, count = re.subn(
-              r'(?m)^(\s*)compileSdk\s*=\s*.*$',
-              r'\g<1>compileSdk = 36',
-              text
+          s = p.read_text()
+          s, n = re.subn(
+              r'(?m)^(\s*compileSdk\s*=\s*)(.*)$',
+              r'\g<1>36',
+              s
           )
-
-          if count == 0:
-              raise SystemExit("ERROR: compileSdk line was not found")
-
-          p.write_text(text)
-          print("compileSdk successfully set to 36")
+          if n == 0:
+              raise SystemExit("Could not set app compileSdk")
+          p.write_text(s)
+          print("App compileSdk set to 36")
           PY
 
-          grep "compileSdk = 36" android/app/build.gradle.kts
-
-      - name: Get Flutter dependencies
+      - name: Get dependencies
         working-directory: generated
         run: flutter pub get
 
-      - name: Build release APK
+      - name: Force all cached Android plugins to SDK 36
+        working-directory: generated
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          cache = Path.home() / ".pub-cache"
+          changed = []
+          pattern = re.compile(
+              r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?)(?:flutter\.compileSdkVersion|\d+)(.*)$'
+          )
+
+          for p in cache.rglob("*"):
+              if p.name not in ("build.gradle", "build.gradle.kts"):
+                  continue
+              if "/android/" not in str(p):
+                  continue
+              try:
+                  text = p.read_text()
+              except Exception:
+                  continue
+              new_text, count = pattern.subn(r"\g<1>36\g<2>", text)
+              if count:
+                  p.write_text(new_text)
+                  changed.append(str(p))
+
+          print("Plugin Gradle files updated:", len(changed))
+          for item in changed:
+              print("Updated:", item)
+
+          # Confirm file_picker is set to SDK 36 or newer
+          fp = list(cache.rglob("file_picker*/android/build.gradle"))
+          fp += list(cache.rglob("file_picker*/android/build.gradle.kts"))
+          for f in fp:
+              text = f.read_text()
+              print("FILE PICKER GRADLE:", f)
+              print(text)
+          PY
+
+      - name: Build APK
         working-directory: generated
         run: flutter build apk --release
 
