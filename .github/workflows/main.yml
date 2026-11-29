@@ -30,13 +30,11 @@ jobs:
         run: flutter create --platforms android --project-name moshtariyar generated
 
       - name: Copy Moshtariyar source
-        run: |
-          unzip -o moshtariyar_v2_source.zip -d generated
+        run: unzip -o moshtariyar_v2_source.zip -d generated
 
       - name: Set Android SDK version to 36
         run: |
           sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g' generated/android/app/build.gradle.kts
-          sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/g' generated/android/app/build.gradle
 
       - name: Get dependencies
         working-directory: generated
