@@ -7,6 +7,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,21 +29,63 @@ jobs:
         with:
           channel: stable
 
-      - name: Create Android project
-        run: flutter create --platforms android --project-name moshtariyar generated
-
-      - name: Copy Moshtariyar source
-        run: unzip -o moshtariyar_v2_source.zip -d generated
-
-      - name: Set Android SDK version to 36
+      - name: Extract source
         run: |
-          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g' generated/android/app/build.gradle.kts
+          mkdir source
+          unzip -q moshtariyar_v2_source.zip -d source
 
-      - name: Get dependencies
+      - name: Locate Flutter source
+        run: |
+          PUBSPEC=$(find source -name pubspec.yaml -type f | head -n 1)
+          if [ -z "$PUBSPEC" ]; then
+            echo "ERROR: pubspec.yaml not found in ZIP"
+            exit 1
+          fi
+          echo "SOURCE_ROOT=$(dirname "$PUBSPEC")" >> $GITHUB_ENV
+
+      - name: Create clean Android project
+        run: flutter create --platforms android --org ir.moshtariyar --project-name moshtariyar generated
+
+      - name: Copy app files
+        run: |
+          cp "$SOURCE_ROOT/pubspec.yaml" generated/pubspec.yaml
+          cp -a "$SOURCE_ROOT/lib" generated/
+          if [ -d "$SOURCE_ROOT/assets" ]; then
+            cp -a "$SOURCE_ROOT/assets" generated/
+          fi
+
+      - name: Force Android compile SDK 36
+        working-directory: generated
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("android/app/build.gradle.kts")
+          if not p.exists():
+              raise SystemExit("ERROR: Android Gradle file missing")
+
+          text = p.read_text()
+          text, count = re.subn(
+              r'(?m)^(\s*)compileSdk\s*=\s*.*$',
+              r'\g<1>compileSdk = 36',
+              text
+          )
+
+          if count == 0:
+              raise SystemExit("ERROR: compileSdk line was not found")
+
+          p.write_text(text)
+          print("compileSdk successfully set to 36")
+          PY
+
+          grep "compileSdk = 36" android/app/build.gradle.kts
+
+      - name: Get Flutter dependencies
         working-directory: generated
         run: flutter pub get
 
-      - name: Build APK
+      - name: Build release APK
         working-directory: generated
         run: flutter build apk --release
 
@@ -49,3 +94,4 @@ jobs:
         with:
           name: Moshtariyar-APK
           path: generated/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
